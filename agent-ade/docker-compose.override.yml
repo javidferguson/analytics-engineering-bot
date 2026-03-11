@@ -1,0 +1,47 @@
+# version: "3.9"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Development overrides — adds local port access for debugging UIs.
+# This file is automatically merged by docker compose in dev.
+# Do NOT commit secrets or use in production.
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+  agent:
+    volumes:
+      - ./services/agent:/app   # Live reload in dev
+      - ./data:/app/data        # Bind-mount for dev — files dropped here or uploaded via UI
+      # Uncomment and set to your local repo path to enable codebase review:
+      # - /path/to/your/repo:/app/workspace:ro
+    environment:
+      - LOG_LEVEL=DEBUG
+      - DUCKDB_PATH=/app/data/local.duckdb
+      # Set this to match the volume mount above:
+      # - CODEBASE_PATH=/app/workspace
+
+  chainlit:
+    volumes:
+      - ./services/chainlit:/app
+      - ./data:/app/data        # Same local folder so uploads land on your host machine too
+    environment:
+      - CHAINLIT_DEBUG=true
+
+  langfuse:
+    ports:
+      - "3000:3000"             # LangFuse UI accessible at localhost:3000 in dev
+
+  mlflow:
+    ports:
+      - "5000:5000"             # MLFlow UI accessible at localhost:5000 in dev
+
+  postgres:
+    ports:
+      - "5432:5432"             # DB access for local tools (DataGrip, etc.)
+
+  chromadb:
+    ports:
+      - "8001:8000"             # ChromaDB API for local inspection
+
+  ollama:
+    ports:
+      - "11434:11434"           # Ollama API for local model management

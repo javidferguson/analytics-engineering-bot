@@ -1,0 +1,102 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Tool Registry Configuration
+# Add new tools here — no changes to agent code required.
+# Each tool entry maps to a Python module path and function name.
+# ─────────────────────────────────────────────────────────────────────────────
+
+agents:
+  data_engineering:
+    description: "Handles SQL generation, schema exploration, pipeline code, and data quality"
+    tools:
+      - name: schema_inspector
+        module: tools.database.base
+        function: schema_inspector_tool
+        description: "Inspect tables, columns, types and relationships across connected warehouses"
+      - name: sql_generator
+        module: tools.database.base
+        function: sql_generator_tool
+        description: "Generate, validate and explain SQL queries for a given data source"
+      - name: code_executor
+        module: tools.code.executor
+        function: code_executor_tool
+        description: "Execute sandboxed Python code for data transformations and analysis"
+      - name: data_quality_checker
+        module: tools.database.base
+        function: data_quality_tool
+        description: "Check data quality: null counts, duplicates, distributions, anomalies"
+
+  analytics:
+    description: "Runs queries, performs statistical analysis, and surfaces insights"
+    tools:
+      - name: query_runner
+        module: tools.database.base
+        function: query_runner_tool
+        description: "Run SQL queries across PostgreSQL, BigQuery, Redshift, Athena, or DuckDB"
+      - name: data_profiler
+        module: tools.database.base
+        function: data_profiler_tool
+        description: "Profile datasets: cardinality, value distributions, sample rows"
+      - name: statistical_analyzer
+        module: tools.code.executor
+        function: statistical_analyzer_tool
+        description: "Run statistical computations (correlations, trends, aggregations) using pandas/polars"
+
+  code:
+    description: "Searches codebase, reads/edits files, grep for exact text"
+    tools:
+      - name: codebase_search
+        module: tools.code.search
+        function: codebase_search_tool
+        description: "Semantic search over the codebase - find code by meaning"
+      - name: read_file
+        module: tools.code.files
+        function: read_file_tool
+        description: "Read a file from the codebase"
+      - name: grep
+        module: tools.code.files
+        function: grep_tool
+        description: "Search for exact text or regex in files"
+      - name: search_replace
+        module: tools.code.files
+        function: search_replace_tool
+        description: "Replace exact string in a file"
+      - name: write
+        module: tools.code.files
+        function: write_tool
+        description: "Create or overwrite a file"
+
+  reporting:
+    description: "Creates Metabase reports and generates PDF or HTML report artifacts"
+    tools:
+      - name: metabase_tool
+        module: tools.reporting.metabase
+        function: metabase_tool
+        description: "Create or update Metabase questions and dashboards via REST API"
+      - name: pdf_generator
+        module: tools.reporting.pdf
+        function: pdf_generator_tool
+        description: "Generate a styled PDF report from a data result and title"
+      - name: html_report_generator
+        module: tools.reporting.html
+        function: html_report_tool
+        description: "Generate a self-contained downloadable HTML report with embedded Plotly charts"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Data source connection aliases — referenced by tools at runtime
+# ─────────────────────────────────────────────────────────────────────────────
+datasources:
+  - alias: postgres
+    type: postgresql
+    env_prefix: DW_POSTGRES
+  - alias: bigquery
+    type: bigquery
+    env_prefix: BIGQUERY
+  - alias: redshift
+    type: redshift
+    env_prefix: REDSHIFT
+  - alias: athena
+    type: athena
+    env_prefix: ATHENA
+  - alias: duckdb
+    type: duckdb
+    env_prefix: DUCKDB

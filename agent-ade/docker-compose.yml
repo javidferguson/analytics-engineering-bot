@@ -1,0 +1,256 @@
+# version: "3.9"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Single internal bridge network. Only the Chainlit UI port is exposed.
+# ─────────────────────────────────────────────────────────────────────────────
+networks:
+  agent_net:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  chromadb_data:
+  redis_data:
+  mlflow_data:
+  langfuse_data:
+  artifacts_data:
+  data_files:          # Shared input data — uploaded via UI, read by the agent
+  ollama_data:         # Downloaded model weights (persisted across restarts)
+
+services:
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # UI — the ONLY publicly-exposed service
+  # ───────────────────────────────────────────────────────────────────────────
+  chainlit:
+    build:
+      context: ./services/chainlit
+      dockerfile: Dockerfile
+    container_name: ona_chainlit
+    restart: unless-stopped
+    ports:
+      - "8000:8000"          # Only port exposed to the host
+    env_file: .env
+    environment:
+      - AGENT_SERVICE_URL=http://agent:8080
+    volumes:
+      - artifacts_data:/app/artifacts
+      - data_files:/app/data          # Receives user uploads; agent reads from here
+    depends_on:
+      agent:
+        condition: service_healthy
+    networks:
+      - agent_net
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Agent — LangGraph supervisor + sub-agents (internal only)
+  # ───────────────────────────────────────────────────────────────────────────
+  agent:
+    build:
+      context: ./services/agent
+      dockerfile: Dockerfile
+    container_name: ona_agent
+    restart: unless-stopped
+    expose:
+      - "8080"               # Internal only — not published to host
+    env_file: .env
+    environment:
+      - POSTGRES_URL=postgresql+psycopg://ona_app:${POSTGRES_APP_PASSWORD}@postgres:5432/ona_memory
+      - CHROMADB_HOST=chromadb
+      - CHROMADB_PORT=8000
+      - REDIS_URL=redis://redis:6379/0
+      - LANGFUSE_HOST=http://langfuse:3000
+      - LANGFUSE_BASE_URL=http://langfuse:3000
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - ARTIFACTS_DIR=/app/artifacts
+      - DATA_DIR=/app/data
+      - DUCKDB_PATH=/app/data/local.duckdb
+      - CODEBASE_PATH=${CODEBASE_PATH:-/app/workspace}
+    volumes:
+      - artifacts_data:/app/artifacts
+      - data_files:/app/data          # Reads files uploaded via the Chainlit UI
+      - ./config:/app/config:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      chromadb:
+        condition: service_started
+      redis:
+        condition: service_healthy
+      langfuse:
+        condition: service_started
+      mlflow:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - agent_net
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # PostgreSQL — memory checkpoints, conversation history, artifact metadata
+  # ───────────────────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: ona_postgres
+    restart: unless-stopped
+    expose:
+      - "5432"               # Internal only
+    environment:
+      POSTGRES_USER: ona_admin
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
+      POSTGRES_DB: ona_memory
+      # Passed through to init.sh for sub-user creation
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD}
+      MLFLOW_DB_PASSWORD: ${MLFLOW_DB_PASSWORD}
+      LANGFUSE_DB_PASSWORD: ${LANGFUSE_DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ona_admin -d ona_memory"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agent_net
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # ChromaDB — vector store for long-term semantic memory
+  # ───────────────────────────────────────────────────────────────────────────
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: ona_chromadb
+    restart: unless-stopped
+    expose:
+      - "8000"               # Internal only
+    environment:
+      - CHROMA_SERVER_AUTH_CREDENTIALS=${CHROMADB_TOKEN}
+      - CHROMA_SERVER_AUTH_CREDENTIALS_PROVIDER=chromadb.auth.token.TokenConfigServerAuthCredentialsProvider
+      - CHROMA_SERVER_AUTH_PROVIDER=chromadb.auth.token.TokenAuthServerProvider
+    volumes:
+      - chromadb_data:/chroma/chroma
+    networks:
+      - agent_net
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Redis — session cache and rate limiting
+  # ───────────────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: ona_redis
+    restart: unless-stopped
+    expose:
+      - "6379"               # Internal only
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD}
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+      --save ""
+      --appendonly no
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    volumes:
+      - redis_data:/data
+    networks:
+      - agent_net
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # LangFuse — self-hosted LLM tracing and observability UI
+  # ───────────────────────────────────────────────────────────────────────────
+  langfuse:
+    image: langfuse/langfuse:2
+    container_name: ona_langfuse
+    restart: unless-stopped
+    expose:
+      - "3000"               # Internal only — use SSH tunnel to access UI
+    environment:
+      - DATABASE_URL=postgresql://langfuse_user:${LANGFUSE_DB_PASSWORD}@postgres:5432/langfuse?schema=public
+      - NEXTAUTH_SECRET=${LANGFUSE_NEXTAUTH_SECRET}
+      - NEXTAUTH_URL=http://localhost:3000
+      - SALT=${LANGFUSE_SALT}
+      - LANGFUSE_INIT_ORG_ID=ona-org
+      - LANGFUSE_INIT_ORG_NAME=ONA
+      - LANGFUSE_INIT_PROJECT_ID=ona-project
+      - LANGFUSE_INIT_PROJECT_NAME=DataEngineeringAgent
+      - LANGFUSE_INIT_PROJECT_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY}
+      - LANGFUSE_INIT_PROJECT_SECRET_KEY=${LANGFUSE_SECRET_KEY}
+      - LANGFUSE_INIT_USER_EMAIL=${LANGFUSE_ADMIN_EMAIL}
+      - LANGFUSE_INIT_USER_NAME=admin
+      - LANGFUSE_INIT_USER_PASSWORD=${LANGFUSE_ADMIN_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - langfuse_data:/app/data
+    networks:
+      - agent_net
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Ollama — local LLM inference (default provider)
+  # Models listed in OLLAMA_PULL_MODELS are pulled automatically on first start.
+  # Already-downloaded models are skipped (cached in the ollama_data volume).
+  # ───────────────────────────────────────────────────────────────────────────
+  ollama:
+    build:
+      context: ./services/ollama
+      dockerfile: Dockerfile
+    container_name: ona_ollama
+    restart: unless-stopped
+    expose:
+      - "11434"              # Internal only
+    env_file: .env
+    environment:
+      - OLLAMA_KEEP_ALIVE=-1         # Keep model in RAM permanently — eliminates cold-start reload
+      - OLLAMA_NUM_THREAD=10         # Pin to physical performance cores (tune to your CPU count) ==4
+      - OLLAMA_MAX_LOADED_MODELS=1   # Only one model in RAM at a time (safe for Option C tiering)
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/ollama-models-ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    networks:
+      - agent_net
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # MLFlow — experiment tracking and metric logging
+  # ───────────────────────────────────────────────────────────────────────────
+  mlflow:
+    build:
+      context: ./services/mlflow
+      dockerfile: Dockerfile
+    container_name: ona_mlflow
+    restart: unless-stopped
+    expose:
+      - "5000"               # Internal only — use SSH tunnel to access UI
+    environment:
+      - MLFLOW_BACKEND_STORE_URI=postgresql+psycopg2://mlflow_user:${MLFLOW_DB_PASSWORD}@postgres:5432/mlflow
+      - MLFLOW_ARTIFACT_ROOT=/mlflow/artifacts
+      - MLFLOW_SERVER_HOST=0.0.0.0
+      - MLFLOW_SERVER_PORT=5000
+      - MLFLOW_SERVER_ALLOWED_HOSTS=*
+    volumes:
+      - mlflow_data:/mlflow/artifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - agent_net

@@ -1,0 +1,63 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Skills Registry
+#
+# Skills are extended capabilities beyond the built-in agents.
+# Each skill is a Python tool function, discovered semantically at runtime.
+#
+# To add a skill:
+#   1. Write a @tool function in services/agent/skills/<module>.py
+#   2. Add an entry below — no changes to agent code required.
+#
+# Schema:
+#   name        : unique identifier (used as ChromaDB document ID)
+#   description : plain-English description used for semantic discovery
+#   module      : Python module path (relative to PYTHONPATH = services/agent/)
+#   function    : name of the @tool function in that module
+#   tags        : list of keywords that improve semantic retrieval accuracy
+# ─────────────────────────────────────────────────────────────────────────────
+
+skills: []
+
+# ── Example skill definitions (uncomment and implement to activate) ───────────
+
+# - name: run_dbt_model
+#   description: "Compile and run a specific dbt model, return run results and logs"
+#   module: skills.dbt_skills
+#   function: run_dbt_model_tool
+#   tags: [dbt, pipeline, transform, model, compile]
+
+# - name: run_dbt_test
+#   description: "Run dbt tests for a model or the entire project and return test results"
+#   module: skills.dbt_skills
+#   function: run_dbt_test_tool
+#   tags: [dbt, test, quality, validation]
+
+# - name: send_slack_notification
+#   description: "Send a message or alert to a Slack channel"
+#   module: skills.notification_skills
+#   function: send_slack_notification_tool
+#   tags: [slack, notification, alert, message, channel]
+
+# - name: trigger_airflow_dag
+#   description: "Trigger an Apache Airflow DAG run by DAG ID with optional configuration"
+#   module: skills.airflow_skills
+#   function: trigger_airflow_dag_tool
+#   tags: [airflow, dag, pipeline, orchestration, trigger]
+
+# - name: list_s3_files
+#   description: "List files in an S3 bucket prefix, optionally filter by extension"
+#   module: skills.aws_skills
+#   function: list_s3_files_tool
+#   tags: [s3, aws, storage, files, bucket]
+
+# - name: upload_to_s3
+#   description: "Upload a local file to an S3 bucket at a specified key"
+#   module: skills.aws_skills
+#   function: upload_to_s3_tool
+#   tags: [s3, aws, upload, storage]
+
+# - name: create_github_issue
+#   description: "Create a GitHub issue in a repository with a title and description"
+#   module: skills.github_skills
+#   function: create_github_issue_tool
+#   tags: [github, issue, ticket, bug, feature]
