@@ -3,7 +3,7 @@
 *.pyc
 __pycache__/
 .DS_Store
-.idea*
+*.idea*
 *.egg-info/
 .venv/
 venv/
