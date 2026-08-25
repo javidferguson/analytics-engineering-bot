@@ -47,7 +47,7 @@ def html_report_tool(
 ) -> str:
     """Generate a self-contained downloadable HTML report with interactive Plotly charts and a filterable data table."""
     try:
-        data = json.loads(data_json)
+        data = json.loads(json.dumps(data_json))
         df = pd.DataFrame(data)
     except Exception as e:
         return f"Error parsing data_json: {e}"

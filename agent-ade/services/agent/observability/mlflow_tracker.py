@@ -15,10 +15,12 @@ log = structlog.get_logger(__name__)
 
 def setup_mlflow() -> None:
     """Configure MLFlow tracking at application startup."""
-    tracking_uri = os.getenv("MLFLOW_TRACKING_URI", "http://mlflow:5000")
+    tracking_uri = os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000")
     try:
         mlflow.set_tracking_uri(tracking_uri)
         mlflow.set_experiment("ONA-DataEngineeringAgent")
+
+        mlflow.langchain.autolog()
 
         # Note: mlflow.langchain.autolog() is intentionally disabled — it creates
         # ContextVar conflicts in async environments and leaves runs active in the UI.

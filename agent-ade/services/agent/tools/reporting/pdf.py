@@ -91,7 +91,7 @@ def pdf_generator_tool(
 ) -> str:
     """Generate a professionally styled PDF report from data. Returns the download path."""
     try:
-        data = json.loads(data_json)
+        data = json.loads(json.dumps(data_json))
         df = pd.DataFrame(data)
     except Exception as e:
         return f"Error parsing data_json: {e}"

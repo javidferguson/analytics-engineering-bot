@@ -428,7 +428,7 @@ class SupervisorGraph:
         """
         from langchain_core.messages import HumanMessage
 
-        config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 25}
+        config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 40}
         initial_state = {
             "messages": [HumanMessage(content=message)],
             "thread_id": thread_id,
@@ -449,7 +449,7 @@ class SupervisorGraph:
 
         config = {
             "configurable": {"thread_id": thread_id},
-            "recursion_limit": 25,
+            "recursion_limit": 40,
         }
 
         initial_state = {
